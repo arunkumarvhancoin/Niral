@@ -36,6 +36,25 @@ interface RegistrationLead extends Lead {
   } | null;
 }
 
+// Helper to identify physical game orders so they are NEVER shown in workshop registrations
+const isGameOrderLead = (lead: { title?: string | null; source?: string | null; contact?: { notes?: string | null } | null }): boolean => {
+  const title = (lead.title || '').toLowerCase();
+  const source = (lead.source || '').toLowerCase();
+  const notes = (lead.contact?.notes || '').toLowerCase();
+  return (
+    title.includes('game order') ||
+    title.includes('city runners') ||
+    title.includes('board game') ||
+    title.includes('physical board game') ||
+    title.includes('delivery') ||
+    title.includes('standard edition') ||
+    title.includes('unit') ||
+    source.includes('city runners') ||
+    notes.includes('physical board game') ||
+    notes.includes('city runners')
+  );
+};
+
 export default function RegistrationsPage() {
   const [registrations, setRegistrations] = useState<RegistrationLead[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -80,7 +99,9 @@ export default function RegistrationsPage() {
       const json = await res.json();
 
       if (json.success && Array.isArray(json.registrations)) {
-        setRegistrations(json.registrations as RegistrationLead[]);
+        setRegistrations(
+          (json.registrations as RegistrationLead[]).filter((r) => !isGameOrderLead(r))
+        );
       } else {
         // Fallback to client Supabase strictly filtered to active org (enforcing RLS)
         const supabase = createClient();
@@ -90,7 +111,9 @@ export default function RegistrationsPage() {
           .eq('organization_id', currentOrg.id)
           .order('created_at', { ascending: false });
 
-        setRegistrations((data || []) as RegistrationLead[]);
+        setRegistrations(
+          ((data || []) as RegistrationLead[]).filter((r) => !isGameOrderLead(r))
+        );
       }
     } catch (err: any) {
       console.warn('API /api/registrations fallback to direct Supabase:', err);
@@ -103,7 +126,9 @@ export default function RegistrationsPage() {
             .eq('organization_id', currentOrg.id)
             .order('created_at', { ascending: false });
 
-          setRegistrations((data || []) as RegistrationLead[]);
+          setRegistrations(
+            ((data || []) as RegistrationLead[]).filter((r) => !isGameOrderLead(r))
+          );
         }
       } catch (e) {
         toast.error('Failed to load registrations');
@@ -289,6 +314,7 @@ export default function RegistrationsPage() {
 
   // Filtered registrations
   const filteredRegistrations = registrations.filter((reg) => {
+    if (isGameOrderLead(reg)) return false;
     const { members, slot } = parseLeadDetails(reg.title);
     const fullName = `${reg.first_name || ''} ${reg.last_name || ''}`.toLowerCase();
     const email = (reg.email || '').toLowerCase();

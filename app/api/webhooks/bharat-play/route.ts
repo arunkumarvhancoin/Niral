@@ -171,7 +171,45 @@ export async function POST(request: NextRequest) {
     const transactionId = body.transactionId || body.utr || body.upi_ref || body.upiRef || null;
     const screenshotUrl = body.paymentScreenshot || body.screenshot_url || body.paymentProof || null;
 
-    // 5. Payment Status & Method detection
+    // 5. Check if this order exists in orders table
+    const orderIdentifier = body.orderId || body.order_id || transactionId;
+    let existingOrderInDb: any = null;
+    if (orderIdentifier) {
+      const { data: foundOrder } = await supabase
+        .from('orders')
+        .select('*')
+        .eq('order_id', orderIdentifier)
+        .maybeSingle();
+      existingOrderInDb = foundOrder;
+    }
+
+    if (!existingOrderInDb && phone) {
+      const cleanPhone = phone.replace(/[^0-9]/g, '').slice(-10);
+      const { data: foundOrderByPhone } = await supabase
+        .from('orders')
+        .select('*')
+        .eq('phone', cleanPhone)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      existingOrderInDb = foundOrderByPhone;
+    }
+
+    // Payment Status & Method detection
+    const isGameOrder =
+      Boolean(existingOrderInDb) ||
+      body.orderType === 'game_purchase' ||
+      Boolean(body.productName) ||
+      Boolean(body.shippingAddress) ||
+      Boolean(body.deliveryAddress) ||
+      (typeof body.source === 'string' && body.source.toLowerCase().includes('city runners')) ||
+      (typeof body.notes === 'string' && (
+        body.notes.toLowerCase().includes('game') ||
+        body.notes.toLowerCase().includes('edition') ||
+        body.notes.toLowerCase().includes('unit') ||
+        body.notes.toLowerCase().includes('delivery')
+      ));
+
     const rawStatus = (body.paymentStatus || body.status || '').toUpperCase();
     const isPaid =
       rawStatus === 'PAID' ||
@@ -181,11 +219,144 @@ export async function POST(request: NextRequest) {
     const paymentStatus = isPaid ? 'PAID' : 'NOT PAID';
     const paymentMethod = body.paymentMethod || 'Cashfree';
 
+    const registrationNotes = [
+      `Bharat Play Reservation Details:`,
+      `• Members/Group Size: ${members}`,
+      `• Chosen Slot: ${slot}`,
+      `• Total Amount: ₹${numericValue}`,
+      `• Payment Status: ${paymentStatus}`,
+      `• Payment Gateway / Method: ${paymentMethod}`,
+      transactionId ? `• UPI Transaction / UTR: ${transactionId}` : null,
+      `• Source: ${body.source || (isGameOrder ? 'City Runners Order' : 'Bharat Play Workshop')}`,
+      `• Registered: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} (IST)`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    // 6. Branch: Physical Board Game Orders go strictly to `orders` (not `leads`),
+    // whereas Workshop/Event bookings go to `leads` (Registrations).
+    if (isGameOrder) {
+      const orderIdentifier = body.orderId || body.order_id || transactionId || ('ORD-' + Date.now());
+      const shipping = body.shippingAddress || body.deliveryAddress || {};
+
+      // 6a. Ensure Customer is recorded in Contacts table
+      let contactId = crypto.randomUUID();
+      if (phone || email) {
+        let contactQuery = supabase
+          .from('contacts')
+          .select('id')
+          .eq('organization_id', targetOrgId);
+
+        if (phone && email) {
+          contactQuery = contactQuery.or(`phone.eq.${phone},email.eq.${email}`);
+        } else if (phone) {
+          contactQuery = contactQuery.eq('phone', phone);
+        } else {
+          contactQuery = contactQuery.eq('email', email);
+        }
+
+        const { data: existingContact } = await contactQuery.limit(1).maybeSingle();
+        if (existingContact) {
+          contactId = existingContact.id;
+          await supabase
+            .from('contacts')
+            .update({
+              first_name: firstName,
+              last_name: lastName || '-',
+              email: email || undefined,
+              phone: phone || undefined,
+              notes: registrationNotes,
+              status: isPaid ? 'customer' : 'lead',
+            })
+            .eq('id', contactId);
+        } else {
+          await supabase.from('contacts').insert({
+            id: contactId,
+            organization_id: targetOrgId,
+            first_name: firstName,
+            last_name: lastName || '-',
+            email: email || null,
+            phone: phone || null,
+            company_name: 'Bharat Play Store',
+            status: isPaid ? 'customer' : 'lead',
+            notes: registrationNotes,
+          });
+        }
+      }
+
+      // 6b. Upsert into Orders table
+      const { data: existingOrder } = await supabase
+        .from('orders')
+        .select('id')
+        .eq('order_id', orderIdentifier)
+        .maybeSingle();
+
+      if (existingOrder) {
+        await supabase
+          .from('orders')
+          .update({
+            payment_status: paymentStatus,
+            is_paid: isPaid,
+            paid_at: isPaid ? new Date().toISOString() : null,
+            payment_method: paymentMethod,
+            notes: registrationNotes,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', existingOrder.id);
+      } else {
+        await supabase.from('orders').insert({
+          order_id: orderIdentifier,
+          customer_name: fullName || `${firstName} ${lastName}`.trim(),
+          email: (email || 'guest@bharatplay.com').toLowerCase(),
+          phone: (phone || '0000000000').replace(/[^0-9]/g, '').slice(-10),
+          product_name: body.productName || 'City Runners',
+          quantity: parseInt(String(members).match(/\d+/)?.[0] || '1', 10) || 1,
+          amount: numericValue,
+          payment_status: paymentStatus,
+          is_paid: isPaid,
+          paid_at: isPaid ? new Date().toISOString() : null,
+          payment_method: paymentMethod,
+          payment_id: body.paymentId || transactionId || null,
+          delivery_status: 'Pending',
+          address_building: shipping.building || null,
+          address_street: shipping.street || null,
+          address_landmark: shipping.landmark || null,
+          address_city: shipping.city || null,
+          address_state: shipping.state || null,
+          address_pincode: shipping.pincode || null,
+          notes: registrationNotes,
+          created_at: new Date().toISOString(),
+        });
+      }
+
+      // 6c. Log Activity
+      await supabase.from('activities').insert({
+        organization_id: targetOrgId,
+        type: 'note',
+        title: `Game Order [${paymentStatus}]: ${fullName || firstName}`,
+        description: `Game Order for ${body.productName || 'City Runners Board Game'}. Qty: ${members}. Total: ₹${numericValue}. Payment Status: ${paymentStatus}.`,
+        related_type: 'contact',
+        related_id: contactId,
+      });
+
+      return NextResponse.json(
+        {
+          success: true,
+          message: 'Bharat Play game order synced successfully to Orders',
+          orderId: orderIdentifier,
+          organization: {
+            id: bharatPlayOrg.id,
+            name: bharatPlayOrg.name,
+            slug: bharatPlayOrg.slug,
+          },
+        },
+        { headers: corsHeaders() }
+      );
+    }
+
+    // 7. Workshop / Event Registrations -> leads table
     const leadTitle = `Bharat Play: ${fullName || firstName} (${members} · ${slot}) [${paymentStatus}]`;
 
-    // 6. Check if lead already exists for this phone or email in Bharat Play to update/upgrade status
-    // Only match existing lead if incoming status is PAID (to convert a pending unpaid lead from the same session),
-    // otherwise new checkout submissions ALWAYS create a fresh lead so every registration attempt appears in the table.
     let existingLead: { id: string; converted_contact_id: string | null } | null = null;
     if (isPaid && (phone || email)) {
       const past24Hours = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
@@ -211,21 +382,6 @@ export async function POST(request: NextRequest) {
 
       existingLead = found;
     }
-
-    const registrationNotes = [
-      `Bharat Play Reservation Details:`,
-      `• Members/Group Size: ${members}`,
-      `• Chosen Slot: ${slot}`,
-      `• Total Amount: ₹${numericValue}`,
-      `• Payment Status: ${paymentStatus}`,
-      `• Payment Gateway / Method: ${paymentMethod}`,
-      transactionId ? `• UPI Transaction / UTR: ${transactionId}` : null,
-      screenshotUrl ? `• Payment Screenshot: ${screenshotUrl}` : null,
-      `• Source: ${body.source || 'Bharat Play Checkout'}`,
-      `• Registered: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} (IST)`,
-    ]
-      .filter(Boolean)
-      .join('\n');
 
     let finalLeadId: string;
     let finalContactId: string;
@@ -297,7 +453,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 7. Log Activity in Bharat Play Activity Feed
+    // 8. Log Activity in Bharat Play Activity Feed for Workshop Registration
     await supabase.from('activities').insert({
       organization_id: targetOrgId,
       type: 'note',

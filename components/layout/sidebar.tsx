@@ -9,6 +9,7 @@ import {
   Users2,
   Target,
   Ticket,
+  Package,
   BarChart3,
   CheckSquare,
   History,
@@ -66,7 +67,12 @@ export function Sidebar({
     { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
     { name: 'Contacts', href: '/contacts', icon: Users2 },
     { name: 'Leads', href: '/leads', icon: Target },
-    ...(isBharatPlayOrg ? [{ name: 'Registrations', href: '/registrations', icon: Ticket }] : []),
+    ...(isBharatPlayOrg
+      ? [
+          { name: 'Registrations', href: '/registrations', icon: Ticket },
+          { name: 'Orders', href: '/orders', icon: Package },
+        ]
+      : []),
     { name: 'Deals', href: '/deals', icon: BarChart3 },
     { name: 'Tasks', href: '/tasks', icon: CheckSquare },
     ...(canViewTeam ? [{ name: 'Team', href: '/team', icon: UserCheck }] : []),

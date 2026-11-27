@@ -242,3 +242,30 @@ export interface InAppNotification {
   created_at: string;
 }
 
+export interface Order {
+  id: string;
+  created_at: string;
+  updated_at?: string | null;
+  order_id: string;
+  customer_name: string;
+  email: string;
+  phone: string;
+  product_name: string;
+  quantity: number;
+  amount: number;
+  payment_status: 'PAID' | 'NOT PAID' | string;
+  is_paid: boolean;
+  paid_at?: string | null;
+  payment_method?: string | null;
+  payment_id?: string | null;
+  delivery_status?: 'Pending' | 'Processing' | 'Shipped' | 'Delivered' | 'Cancelled' | string | null;
+  tracking_number?: string | null;
+  address_building?: string | null;
+  address_street?: string | null;
+  address_landmark?: string | null;
+  address_city?: string | null;
+  address_state?: string | null;
+  address_pincode?: string | null;
+  notes?: string | null;
+}
+
