@@ -106,14 +106,28 @@ export default function RegistrationsPage() {
         // Fallback to client Supabase strictly filtered to active org (enforcing RLS)
         const supabase = createClient();
         const { data } = await supabase
-          .from('leads')
-          .select('*, contact:converted_contact_id(notes)')
+          .from('registrations')
+          .select('*')
           .eq('organization_id', currentOrg.id)
           .order('created_at', { ascending: false });
 
-        setRegistrations(
-          ((data || []) as RegistrationLead[]).filter((r) => !isGameOrderLead(r))
-        );
+        const normalized = (data || []).map((row: any) => ({
+          id: row.id,
+          organization_id: row.organization_id,
+          registration_id: row.registration_id,
+          title: `${row.full_name} (${row.members || '1 Member (Solo)'} · ${row.slot || 'Standard Slot'}) [${row.payment_status}]`,
+          first_name: row.full_name?.split(/\s+/)[0] || row.full_name || 'Guest',
+          last_name: row.full_name?.split(/\s+/).slice(1).join(' ') || '',
+          email: row.email,
+          phone: row.phone,
+          value: Number(row.amount ?? 0),
+          status: row.payment_status === 'PAID' || row.payment_status === 'FREE' ? 'Converted' : 'New',
+          source: row.source || 'Bharat Play Event Registration',
+          created_at: row.created_at,
+          contact: { notes: row.notes || '' },
+        }));
+
+        setRegistrations(normalized as RegistrationLead[]);
       }
     } catch (err: any) {
       console.warn('API /api/registrations fallback to direct Supabase:', err);
@@ -121,14 +135,28 @@ export default function RegistrationsPage() {
         if (currentOrg?.id) {
           const supabase = createClient();
           const { data } = await supabase
-            .from('leads')
-            .select('*, contact:converted_contact_id(notes)')
+            .from('registrations')
+            .select('*')
             .eq('organization_id', currentOrg.id)
             .order('created_at', { ascending: false });
 
-          setRegistrations(
-            ((data || []) as RegistrationLead[]).filter((r) => !isGameOrderLead(r))
-          );
+          const normalized = (data || []).map((row: any) => ({
+            id: row.id,
+            organization_id: row.organization_id,
+            registration_id: row.registration_id,
+            title: `${row.full_name} (${row.members || '1 Member (Solo)'} · ${row.slot || 'Standard Slot'}) [${row.payment_status}]`,
+            first_name: row.full_name?.split(/\s+/)[0] || row.full_name || 'Guest',
+            last_name: row.full_name?.split(/\s+/).slice(1).join(' ') || '',
+            email: row.email,
+            phone: row.phone,
+            value: Number(row.amount ?? 0),
+            status: row.payment_status === 'PAID' || row.payment_status === 'FREE' ? 'Converted' : 'New',
+            source: row.source || 'Bharat Play Event Registration',
+            created_at: row.created_at,
+            contact: { notes: row.notes || '' },
+          }));
+
+          setRegistrations(normalized as RegistrationLead[]);
         }
       } catch (e) {
         toast.error('Failed to load registrations');
