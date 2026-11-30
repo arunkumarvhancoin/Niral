@@ -239,25 +239,27 @@ export default function RegistrationsPage() {
 
   // Helper to extract and format payment status
   const extractPaymentStatus = (reg: RegistrationLead) => {
-    // Priority 1: direct payment_status field from the registrations table
+    const amount = reg.amount ?? reg.value ?? 0;
+    const notes = reg.contact?.notes || '';
+    const title = reg.title || '';
     const directStatus = reg.payment_status?.toUpperCase();
-    if (directStatus === 'FREE') {
-      return {
-        status: 'FREE' as const,
-        label: 'FREE',
-        badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
-        dotClass: 'bg-sky-500',
-      };
-    }
-    if (directStatus === 'PAID') {
-      return {
-        status: 'PAID' as const,
-        label: 'PAID',
-        badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-        dotClass: 'bg-emerald-500',
-      };
-    }
-    if (directStatus === 'NOT PAID') {
+
+    // If there is any amount > 0, it can NEVER be FREE — only PAID or NOT PAID
+    if (amount > 0) {
+      if (
+        directStatus === 'PAID' ||
+        notes.includes('• Payment Status: PAID') ||
+        notes.includes('PAYMENT STATUS: PAID') ||
+        title.includes('[PAID]') ||
+        title.includes('• PAID')
+      ) {
+        return {
+          status: 'PAID' as const,
+          label: 'PAID',
+          badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+          dotClass: 'bg-emerald-500',
+        };
+      }
       return {
         status: 'NOT PAID' as const,
         label: 'NOT PAID',
@@ -266,39 +268,12 @@ export default function RegistrationsPage() {
       };
     }
 
-    // Priority 2: amount-based fallback (amount = 0 → FREE)
-    const notes = reg.contact?.notes || '';
-    const title = reg.title || '';
-    const amount = reg.amount ?? reg.value ?? 0;
-
-    if (amount === 0 || notes.includes('• Payment Status: FREE') || notes.includes('FREE (₹0)')) {
-      return {
-        status: 'FREE' as const,
-        label: 'FREE',
-        badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
-        dotClass: 'bg-sky-500',
-      };
-    }
-
-    if (
-      notes.includes('• Payment Status: PAID') ||
-      notes.includes('PAYMENT STATUS: PAID') ||
-      title.includes('[PAID]') ||
-      title.includes('• PAID')
-    ) {
-      return {
-        status: 'PAID' as const,
-        label: 'PAID',
-        badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-        dotClass: 'bg-emerald-500',
-      };
-    }
-
+    // amount === 0: FREE (regardless of payment_status field)
     return {
-      status: 'NOT PAID' as const,
-      label: 'NOT PAID',
-      badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
-      dotClass: 'bg-rose-500',
+      status: 'FREE' as const,
+      label: 'FREE',
+      badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
+      dotClass: 'bg-sky-500',
     };
   };
 
@@ -909,7 +884,7 @@ export default function RegistrationsPage() {
           );
           const whatsappUrl = cleanPhone ? `https://wa.me/91${cleanPhone}?text=${whatsappMsg}` : null;
           const rawAmount = selectedReg.amount ?? selectedReg.value ?? 0;
-          const isFree = paymentInfo.status === 'FREE' || rawAmount === 0;
+          const isFree = rawAmount === 0; // amount > 0 is NEVER free
 
           return (
             <div
