@@ -187,21 +187,21 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
-    // 1. Fetch lead to confirm its organization
-    const { data: lead, error: leadErr } = await supabase
-      .from('leads')
-      .select('id, organization_id, converted_contact_id')
+    // 1. Fetch registration to confirm its organization
+    const { data: regRecord, error: regErr } = await supabase
+      .from('registrations')
+      .select('id, organization_id')
       .eq('id', id)
       .maybeSingle();
 
-    if (leadErr || !lead) {
+    if (regErr || !regRecord) {
       return NextResponse.json(
         { success: false, error: 'Registration record not found' },
         { status: 404, headers: corsHeaders() }
       );
     }
 
-    const targetOrgId = orgId || lead.organization_id;
+    const targetOrgId = orgId || regRecord.organization_id;
 
     // 2. Strict RBAC: Check that user has an approved Owner, Admin, or Manager role in this organization
     const { data: membership } = await supabase

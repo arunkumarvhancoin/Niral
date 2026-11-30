@@ -193,22 +193,14 @@ export default function RegistrationsPage() {
 
   const isTableLoading = isWorkspaceLoading || isLoading;
 
-  // Helper to extract slot and member info from lead title
-  const parseLeadDetails = (title: string) => {
-    const match = title.match(/\((.*?)\s*·\s*(.*?)\)/);
-    if (match) {
-      const rawSlot = match[2]?.trim() || '10:00 AM – 1:00 PM';
-      const cleanSlot = rawSlot.replace(/\s*•\s*(PAID|NOT PAID).*$/i, '').trim();
-      const rawMembers = match[1]?.trim() || '1 Member';
-      const cleanMembers = rawMembers.replace(/\s*•\s*(PAID|NOT PAID).*$/i, '').trim();
-      return {
-        members: cleanMembers || '1 Member',
-        slot: cleanSlot || '10:00 AM – 1:00 PM',
-      };
-    }
+  // Helper to get slot and member info directly from DB row (with title fallback for legacy rows)
+  const getRegDetails = (reg: RegistrationLead) => {
+    const match = reg.title?.match(/\((.*?)\s*·\s*(.*?)\)/);
+    const parsedMembers = match?.[1]?.replace(/\s*•\s*(PAID|NOT PAID|FREE).*$/i, '').trim() || '';
+    const parsedSlot = match?.[2]?.replace(/\s*•\s*(PAID|NOT PAID|FREE).*$/i, '').trim() || '';
     return {
-      members: '1 Member (Solo)',
-      slot: '10:00 AM – 1:00 PM',
+      members: reg.members?.trim() || parsedMembers || '—',
+      slot: reg.slot?.trim() || parsedSlot || '—',
     };
   };
 
@@ -222,7 +214,7 @@ export default function RegistrationsPage() {
     return null;
   };
 
-  // Extract event name — prefer direct event_title field, then notes, then source
+  // Extract event name directly from DB event_title column
   const extractEventName = (reg: RegistrationLead): string => {
     if (reg.event_title?.trim()) return reg.event_title.trim();
     const notes = reg.contact?.notes || '';
@@ -230,11 +222,7 @@ export default function RegistrationsPage() {
     if (eventMatch && eventMatch[1]?.trim()) {
       return eventMatch[1].trim();
     }
-    const source = reg.source || '';
-    if (source && source !== 'Event' && !source.toLowerCase().includes('bharat play booking')) {
-      return source.replace(/^(Event WhatsApp Enquiry|Free Event Registration)\s*-\s*/i, '').trim();
-    }
-    return 'Bharat Play Workshop';
+    return '—';
   };
 
   // Helper to extract and format payment status
@@ -277,9 +265,9 @@ export default function RegistrationsPage() {
     };
   };
 
-  // Helper to extract headcount number
-  const extractHeadcount = (title: string): number => {
-    const { members } = parseLeadDetails(title);
+  // Helper to extract headcount number from DB members field
+  const extractHeadcount = (reg: RegistrationLead): number => {
+    const { members } = getRegDetails(reg);
     const numMatch = members.match(/\d+/);
     return numMatch ? parseInt(numMatch[0], 10) : 1;
   };
@@ -304,7 +292,7 @@ export default function RegistrationsPage() {
 
       if (!json.success) {
         const supabase = createClient();
-        const { error: clientDeleteErr } = await supabase.from('leads').delete().eq('id', leadId);
+        const { error: clientDeleteErr } = await supabase.from('registrations').delete().eq('id', leadId);
         if (clientDeleteErr) {
           throw new Error(json.error || clientDeleteErr.message);
         }
@@ -341,31 +329,35 @@ export default function RegistrationsPage() {
     const headers = [
       'Registration ID',
       'Attendee Name',
+      'Event',
       'Email ID',
       'Phone Number',
       'Number of Members',
       'Chosen Slot',
       'Total Payable (INR)',
       'Payment Status',
-      'Payment Screenshot Attached',
+      'Payment Reference',
       'Date & Time Registered (IST)',
     ];
 
     const rows = filteredRegistrations.map((reg) => {
-      const { members, slot } = parseLeadDetails(reg.title);
+      const { members, slot } = getRegDetails(reg);
       const name = `${reg.first_name || ''} ${reg.last_name || ''}`.trim() || reg.title;
+      const eventName = extractEventName(reg);
       const payment = extractPaymentStatus(reg);
-      const hasScreenshot = extractScreenshotUrl(reg) ? 'Yes' : 'No';
+      const rawAmount = reg.amount ?? reg.value ?? 0;
+      const payableDisplay = rawAmount === 0 ? 'FREE' : `₹${parseNumericValue(rawAmount).toLocaleString('en-IN')}`;
       return [
-        `"${reg.id}"`,
+        `"${reg.registration_id || reg.id}"`,
         `"${name.replace(/"/g, '""')}"`,
+        `"${eventName.replace(/"/g, '""')}"`,
         `"${reg.email || ''}"`,
         `"${reg.phone || ''}"`,
         `"${members.replace(/"/g, '""')}"`,
         `"${slot.replace(/"/g, '""')}"`,
-        `"₹${parseNumericValue(reg.value || 649).toLocaleString('en-IN')}"`,
+        `"${payableDisplay}"`,
         `"${payment.label}"`,
-        `"${hasScreenshot}"`,
+        `"${reg.payment_id || ''}"`,
         `"${new Date(reg.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}"`,
       ].join(',');
     });
@@ -383,13 +375,14 @@ export default function RegistrationsPage() {
 
   // Extract distinct slots for filter
   const allSlots = Array.from(
-    new Set(registrations.map((r) => parseLeadDetails(r.title).slot).filter(Boolean))
+    new Set(registrations.map((r) => getRegDetails(r).slot).filter((s) => Boolean(s) && s !== '—'))
   );
 
   // Filtered registrations
   const filteredRegistrations = registrations.filter((reg) => {
     if (isGameOrderLead(reg)) return false;
-    const { members, slot } = parseLeadDetails(reg.title);
+    const { members, slot } = getRegDetails(reg);
+    const eventName = extractEventName(reg).toLowerCase();
     const fullName = `${reg.first_name || ''} ${reg.last_name || ''}`.toLowerCase();
     const email = (reg.email || '').toLowerCase();
     const phone = (reg.phone || '').toLowerCase();
@@ -400,6 +393,7 @@ export default function RegistrationsPage() {
       fullName.includes(q) ||
       email.includes(q) ||
       phone.includes(q) ||
+      eventName.includes(q) ||
       reg.title.toLowerCase().includes(q) ||
       members.toLowerCase().includes(q) ||
       slot.toLowerCase().includes(q);
@@ -417,9 +411,9 @@ export default function RegistrationsPage() {
 
   // KPI Calculations in INR
   const totalRegistrations = registrations.length;
-  const totalAttendees = registrations.reduce((sum, r) => sum + extractHeadcount(r.title), 0);
+  const totalAttendees = registrations.reduce((sum, r) => sum + extractHeadcount(r), 0);
   const paidRegistrations = registrations.filter((r) => extractPaymentStatus(r).status === 'PAID');
-  const totalPayableRupees = paidRegistrations.reduce((sum, r) => sum + parseNumericValue(r.value), 0);
+  const totalPayableRupees = paidRegistrations.reduce((sum, r) => sum + parseNumericValue(r.amount ?? r.value ?? 0), 0);
 
   // Non-Bharat Play organizations do not have access to the registrations module
   if (!isBharatPlay(currentOrg)) {
@@ -570,7 +564,8 @@ export default function RegistrationsPage() {
             </div>
           ) : (
             filteredRegistrations.map((reg) => {
-              const { members, slot } = parseLeadDetails(reg.title);
+              const { members, slot } = getRegDetails(reg);
+              const eventName = extractEventName(reg);
               const cleanPhone = (reg.phone || '').replace(/[^0-9]/g, '');
               const attendeeName =
                 `${reg.first_name || ''} ${reg.last_name || ''}`.trim() ||
@@ -579,6 +574,8 @@ export default function RegistrationsPage() {
 
               const paymentInfo = extractPaymentStatus(reg);
               const screenshotUrl = extractScreenshotUrl(reg);
+              const rawAmount = reg.amount ?? reg.value ?? 0;
+              const isFree = rawAmount === 0;
               const whatsappMsg = encodeURIComponent(
                 `Hi ${attendeeName}! We have your Bharat Play registration for ${members} (${slot}). Looking forward to seeing you!`
               );
@@ -600,6 +597,9 @@ export default function RegistrationsPage() {
                         <h3 className="font-bold text-slate-900 text-base leading-tight truncate">
                           {attendeeName}
                         </h3>
+                        <p className="text-[11px] font-medium text-[#3659C9] truncate mt-0.5">
+                          {eventName}
+                        </p>
                         <p className="text-[11px] text-slate-500 mt-0.5">
                           {new Date(reg.created_at).toLocaleString('en-IN', {
                             timeZone: 'Asia/Kolkata',
@@ -614,7 +614,13 @@ export default function RegistrationsPage() {
 
                     <div className="text-right shrink-0">
                       <div className="text-base font-extrabold text-slate-900">
-                        ₹{parseNumericValue(reg.value || 649).toLocaleString('en-IN')}
+                        {isFree ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200">
+                            FREE
+                          </span>
+                        ) : (
+                          `₹${parseNumericValue(rawAmount).toLocaleString('en-IN')}`
+                        )}
                       </div>
                       <div className="flex items-center justify-end gap-1 mt-1">
                         <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
@@ -732,7 +738,7 @@ export default function RegistrationsPage() {
                   </tr>
                 ) : (
                   filteredRegistrations.map((reg) => {
-                    const { members, slot } = parseLeadDetails(reg.title);
+                    const { members, slot } = getRegDetails(reg);
                     const cleanPhone = (reg.phone || '').replace(/[^0-9]/g, '');
                     const attendeeName =
                       `${reg.first_name || ''} ${reg.last_name || ''}`.trim() ||
@@ -741,6 +747,7 @@ export default function RegistrationsPage() {
 
                     const paymentInfo = extractPaymentStatus(reg);
                     const screenshotUrl = extractScreenshotUrl(reg);
+                    const rawAmount = reg.amount ?? reg.value ?? 0;
 
                     const whatsappMsg = encodeURIComponent(
                       `Hi ${attendeeName}! We have your Bharat Play registration for ${members} (${slot}). Looking forward to seeing you!`
@@ -782,12 +789,12 @@ export default function RegistrationsPage() {
 
                         {/* Total Payable (Rupees or FREE) */}
                         <td className="py-2.5 px-4 font-semibold text-[#171B26] tabular-nums">
-                          {reg.value === 0 || paymentInfo.status === 'FREE' ? (
+                          {rawAmount === 0 ? (
                             <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200">
                               FREE
                             </span>
                           ) : (
-                            `₹${parseNumericValue(reg.value ?? 649).toLocaleString('en-IN')}`
+                            `₹${parseNumericValue(rawAmount).toLocaleString('en-IN')}`
                           )}
                         </td>
 
@@ -867,7 +874,7 @@ export default function RegistrationsPage() {
         {/* DETAILS CARD MODAL (LARGER FONT SIZE, DIRECT CALL FEATURE, NO SCROLLBAR) */}
         {/* =================================================================== */}
         {selectedReg && (() => {
-          const { members, slot } = parseLeadDetails(selectedReg.title);
+          const { members: displayMembers, slot: displaySlot } = getRegDetails(selectedReg);
           const cleanPhone = (selectedReg.phone || '').replace(/[^0-9]/g, '');
           const attendeeName =
             `${selectedReg.first_name || ''} ${selectedReg.last_name || ''}`.trim() ||
@@ -877,8 +884,6 @@ export default function RegistrationsPage() {
           const eventName = extractEventName(selectedReg);
           const screenshotUrl = extractScreenshotUrl(selectedReg);
           const paymentInfo = extractPaymentStatus(selectedReg);
-          const displayMembers = selectedReg.members || members;
-          const displaySlot = selectedReg.slot || slot;
           const whatsappMsg = encodeURIComponent(
             `Hi ${attendeeName}! Confirming your Bharat Play registration for ${displayMembers} (${displaySlot}). Looking forward to seeing you!`
           );
