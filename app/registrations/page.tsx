@@ -34,6 +34,12 @@ interface RegistrationLead extends Lead {
   contact?: {
     notes?: string | null;
   } | null;
+  event_title?: string | null;
+  slot?: string | null;
+  members?: string | null;
+  payment_status?: string | null;
+  amount?: number | null;
+  registration_id?: string | null;
 }
 
 // Helper to identify physical game orders so they are NEVER shown in workshop registrations
@@ -203,8 +209,9 @@ export default function RegistrationsPage() {
     return null;
   };
 
-  // Extract event name from contact notes or source
+  // Extract event name — prefer direct event_title field, then notes, then source
   const extractEventName = (reg: RegistrationLead): string => {
+    if (reg.event_title?.trim()) return reg.event_title.trim();
     const notes = reg.contact?.notes || '';
     const eventMatch = notes.match(/• Event(?:\/Title)?:\s*(.+)/i);
     if (eventMatch && eventMatch[1]?.trim()) {
@@ -223,6 +230,7 @@ export default function RegistrationsPage() {
     const title = reg.title || '';
 
     if (
+      reg.payment_status === 'FREE' ||
       reg.value === 0 ||
       notes.includes('• Payment Status: FREE') ||
       notes.includes('FREE (₹0)')
@@ -236,6 +244,7 @@ export default function RegistrationsPage() {
     }
 
     if (
+      reg.payment_status === 'PAID' ||
       notes.includes('• Payment Status: PAID') ||
       notes.includes('PAYMENT STATUS: PAID') ||
       title.includes('[PAID]') ||
@@ -855,12 +864,17 @@ export default function RegistrationsPage() {
             selectedReg.title.split('(')[0]?.replace('Bharat Play:', '').trim() ||
             'Guest';
 
+          const eventName = extractEventName(selectedReg);
           const screenshotUrl = extractScreenshotUrl(selectedReg);
           const paymentInfo = extractPaymentStatus(selectedReg);
+          const displayMembers = selectedReg.members || members;
+          const displaySlot = selectedReg.slot || slot;
           const whatsappMsg = encodeURIComponent(
-            `Hi ${attendeeName}! Confirming your Bharat Play registration for ${members} (${slot}). Looking forward to seeing you!`
+            `Hi ${attendeeName}! Confirming your Bharat Play registration for ${displayMembers} (${displaySlot}). Looking forward to seeing you!`
           );
           const whatsappUrl = cleanPhone ? `https://wa.me/91${cleanPhone}?text=${whatsappMsg}` : null;
+          const rawAmount = selectedReg.amount ?? selectedReg.value ?? 0;
+          const isFree = paymentInfo.status === 'FREE' || rawAmount === 0;
 
           return (
             <div
@@ -877,7 +891,10 @@ export default function RegistrationsPage() {
                     <h3 className="text-base font-semibold text-[#171B26] leading-tight truncate">
                       {attendeeName}
                     </h3>
-                    <p className="text-[12px] text-[#697386] mt-0.5">
+                    <p className="text-[12px] font-medium text-[#3659C9] mt-0.5 truncate">
+                      {eventName}
+                    </p>
+                    <p className="text-[11px] text-[#697386] mt-0.5">
                       Registered on {new Date(selectedReg.created_at).toLocaleString('en-IN', {
                         timeZone: 'Asia/Kolkata',
                         dateStyle: 'medium',
@@ -899,6 +916,12 @@ export default function RegistrationsPage() {
                 <div className="p-5 space-y-4 overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
                   {/* Information List */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3 bg-[#F7F8FA] p-3.5 rounded-lg border border-[#E7EAF0]">
+                    {/* Event row — full width */}
+                    <div className="sm:col-span-2">
+                      <span className="text-[11px] font-medium text-[#697386] uppercase tracking-wider block">Event</span>
+                      <span className="text-[13px] font-semibold text-[#171B26] mt-0.5 block">{eventName}</span>
+                    </div>
+
                     <div>
                       <span className="text-[11px] font-medium text-[#697386] uppercase tracking-wider block">Email Address</span>
                       <div className="flex items-center space-x-2 mt-1">
@@ -948,22 +971,29 @@ export default function RegistrationsPage() {
                     <div>
                       <span className="text-[11px] font-medium text-[#697386] uppercase tracking-wider block">Number of Members</span>
                       <span className="text-[13px] font-semibold text-[#171B26] mt-0.5 block">
-                        {members}
+                        {displayMembers}
                       </span>
                     </div>
 
                     <div>
                       <span className="text-[11px] font-medium text-[#697386] uppercase tracking-wider block">Chosen Slot</span>
                       <span className="text-[13px] font-medium text-[#171B26] mt-0.5 block truncate">
-                        {slot}
+                        {displaySlot}
                       </span>
                     </div>
 
                     <div>
                       <span className="text-[11px] font-medium text-[#697386] uppercase tracking-wider block">Total Payable</span>
-                      <span className="text-[14px] font-semibold text-[#171B26] mt-0.5 block tabular-nums">
-                        ₹{parseNumericValue(selectedReg.value || 649).toLocaleString('en-IN')}
-                      </span>
+                      {isFree ? (
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium border mt-1 bg-sky-50 text-sky-700 border-sky-200">
+                          <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
+                          FREE
+                        </span>
+                      ) : (
+                        <span className="text-[14px] font-semibold text-[#171B26] mt-0.5 block tabular-nums">
+                          ₹{parseNumericValue(rawAmount).toLocaleString('en-IN')}
+                        </span>
+                      )}
                     </div>
 
                     <div>
