@@ -162,11 +162,15 @@ export async function POST(request: NextRequest) {
     // 4. Normalize registration fields
     const members = body.members || body.members_count || body.group_size || '1 (Solo)';
     const slot = body.slot || body.time_slot || body.chosen_slot || '10:00 AM – 1:00 PM';
-    const rawAmount = body.totalPayable || body.amount || body.payable_amount || 649;
+    const rawAmount = body.totalPayable ?? body.amount ?? body.payable_amount ?? 649;
     const numericValue =
       typeof rawAmount === 'number'
         ? rawAmount
-        : parseFloat(String(rawAmount).replace(/[^0-9.]/g, '')) || 649;
+        : (() => {
+            const parsed = parseFloat(String(rawAmount).replace(/[^0-9.]/g, ''));
+            return Number.isNaN(parsed) ? 649 : parsed;
+          })();
+    const eventTitle = body.eventTitle || null;
 
     const transactionId = body.transactionId || body.utr || body.upi_ref || body.upiRef || null;
     const screenshotUrl = body.paymentScreenshot || body.screenshot_url || body.paymentProof || null;
@@ -226,14 +230,18 @@ export async function POST(request: NextRequest) {
       body.source === 'Paid via Cashfree' ||
       (typeof body.notes === 'string' && body.notes.includes('PAYMENT STATUS: PAID'));
 
-    const paymentStatus = isPaid ? 'PAID' : 'NOT PAID';
-    const paymentMethod = body.paymentMethod || 'Cashfree';
+    const isFree =
+      numericValue === 0 ||
+      (typeof body.source === 'string' && body.source.toLowerCase().includes('free'));
+    const paymentStatus = isFree ? 'FREE' : isPaid ? 'PAID' : 'NOT PAID';
+    const paymentMethod = body.paymentMethod || (isFree ? 'Free Entry' : 'Cashfree');
 
     const registrationNotes = [
       `Bharat Play Reservation Details:`,
+      eventTitle ? `• Event: ${eventTitle}` : null,
       `• Members/Group Size: ${members}`,
       `• Chosen Slot: ${slot}`,
-      `• Total Amount: ₹${numericValue}`,
+      `• Total Amount: ${isFree ? 'FREE (₹0)' : `₹${numericValue}`}`,
       `• Payment Status: ${paymentStatus}`,
       `• Payment Gateway / Method: ${paymentMethod}`,
       transactionId ? `• UPI Transaction / UTR: ${transactionId}` : null,

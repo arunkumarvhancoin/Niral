@@ -175,10 +175,37 @@ export default function RegistrationsPage() {
     return null;
   };
 
+  // Extract event name from contact notes or source
+  const extractEventName = (reg: RegistrationLead): string => {
+    const notes = reg.contact?.notes || '';
+    const eventMatch = notes.match(/• Event(?:\/Title)?:\s*(.+)/i);
+    if (eventMatch && eventMatch[1]?.trim()) {
+      return eventMatch[1].trim();
+    }
+    const source = reg.source || '';
+    if (source && source !== 'Event' && !source.toLowerCase().includes('bharat play booking')) {
+      return source.replace(/^(Event WhatsApp Enquiry|Free Event Registration)\s*-\s*/i, '').trim();
+    }
+    return 'Bharat Play Workshop';
+  };
+
   // Helper to extract and format payment status
   const extractPaymentStatus = (reg: RegistrationLead) => {
     const notes = reg.contact?.notes || '';
     const title = reg.title || '';
+
+    if (
+      reg.value === 0 ||
+      notes.includes('• Payment Status: FREE') ||
+      notes.includes('FREE (₹0)')
+    ) {
+      return {
+        status: 'FREE' as const,
+        label: 'FREE',
+        badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
+        dotClass: 'bg-sky-500',
+      };
+    }
 
     if (
       notes.includes('• Payment Status: PAID') ||
@@ -636,6 +663,7 @@ export default function RegistrationsPage() {
               <thead className="sticky-table-header text-[#697386] font-medium text-[11px] uppercase tracking-wider">
                 <tr>
                   <th className="py-2.5 px-4">Attendee Name</th>
+                  <th className="py-2.5 px-4">Event</th>
                   <th className="py-2.5 px-4">Email ID</th>
                   <th className="py-2.5 px-4">Phone Number</th>
                   <th className="py-2.5 px-4">Members</th>
@@ -647,10 +675,10 @@ export default function RegistrationsPage() {
               </thead>
               <tbody className="divide-y divide-[#E7EAF0]">
                 {isTableLoading ? (
-                  <TableSkeleton columns={8} rows={6} showAvatar={false} />
+                  <TableSkeleton columns={9} rows={6} showAvatar={false} />
                 ) : filteredRegistrations.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="py-14 text-center text-[#697386]">
+                    <td colSpan={9} className="py-14 text-center text-[#697386]">
                       <p className="text-[13px] font-medium text-[#171B26]">No registrations found</p>
                       <p className="text-[12px] text-[#697386] mt-1">Attendee submissions will appear here automatically.</p>
                     </td>
@@ -683,6 +711,11 @@ export default function RegistrationsPage() {
                           {attendeeName}
                         </td>
 
+                        {/* Event */}
+                        <td className="py-2.5 px-4 text-[#171B26] max-w-[200px] truncate" title={extractEventName(reg)}>
+                          {extractEventName(reg)}
+                        </td>
+
                         {/* Email ID */}
                         <td className="py-2.5 px-4 text-[#697386]">
                           {reg.email || <span className="text-[#9AA2B1]">—</span>}
@@ -700,9 +733,15 @@ export default function RegistrationsPage() {
                           </span>
                         </td>
 
-                        {/* Total Payable (Rupees) */}
+                        {/* Total Payable (Rupees or FREE) */}
                         <td className="py-2.5 px-4 font-semibold text-[#171B26] tabular-nums">
-                          ₹{parseNumericValue(reg.value || 649).toLocaleString('en-IN')}
+                          {reg.value === 0 || paymentInfo.status === 'FREE' ? (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200">
+                              FREE
+                            </span>
+                          ) : (
+                            `₹${parseNumericValue(reg.value ?? 649).toLocaleString('en-IN')}`
+                          )}
                         </td>
 
                         {/* Payment Status Column */}
