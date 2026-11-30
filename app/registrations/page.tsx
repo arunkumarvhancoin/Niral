@@ -40,6 +40,7 @@ interface RegistrationLead extends Lead {
   payment_status?: string | null;
   amount?: number | null;
   registration_id?: string | null;
+  payment_id?: string | null;
 }
 
 // Helper to identify physical game orders so they are NEVER shown in workshop registrations
@@ -126,7 +127,13 @@ export default function RegistrationsPage() {
           last_name: row.full_name?.split(/\s+/).slice(1).join(' ') || '',
           email: row.email,
           phone: row.phone,
+          event_title: row.event_title,
+          slot: row.slot,
+          members: row.members,
           value: Number(row.amount ?? 0),
+          amount: Number(row.amount ?? 0),
+          payment_status: row.payment_status,
+          payment_id: row.payment_id || null,
           status: row.payment_status === 'PAID' || row.payment_status === 'FREE' ? 'Converted' : 'New',
           source: row.source || 'Bharat Play Event Registration',
           created_at: row.created_at,
@@ -155,7 +162,13 @@ export default function RegistrationsPage() {
             last_name: row.full_name?.split(/\s+/).slice(1).join(' ') || '',
             email: row.email,
             phone: row.phone,
+            event_title: row.event_title,
+            slot: row.slot,
+            members: row.members,
             value: Number(row.amount ?? 0),
+            amount: Number(row.amount ?? 0),
+            payment_status: row.payment_status,
+            payment_id: row.payment_id || null,
             status: row.payment_status === 'PAID' || row.payment_status === 'FREE' ? 'Converted' : 'New',
             source: row.source || 'Bharat Play Event Registration',
             created_at: row.created_at,
@@ -226,15 +239,39 @@ export default function RegistrationsPage() {
 
   // Helper to extract and format payment status
   const extractPaymentStatus = (reg: RegistrationLead) => {
+    // Priority 1: direct payment_status field from the registrations table
+    const directStatus = reg.payment_status?.toUpperCase();
+    if (directStatus === 'FREE') {
+      return {
+        status: 'FREE' as const,
+        label: 'FREE',
+        badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
+        dotClass: 'bg-sky-500',
+      };
+    }
+    if (directStatus === 'PAID') {
+      return {
+        status: 'PAID' as const,
+        label: 'PAID',
+        badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        dotClass: 'bg-emerald-500',
+      };
+    }
+    if (directStatus === 'NOT PAID') {
+      return {
+        status: 'NOT PAID' as const,
+        label: 'NOT PAID',
+        badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
+        dotClass: 'bg-rose-500',
+      };
+    }
+
+    // Priority 2: amount-based fallback (amount = 0 → FREE)
     const notes = reg.contact?.notes || '';
     const title = reg.title || '';
+    const amount = reg.amount ?? reg.value ?? 0;
 
-    if (
-      reg.payment_status === 'FREE' ||
-      reg.value === 0 ||
-      notes.includes('• Payment Status: FREE') ||
-      notes.includes('FREE (₹0)')
-    ) {
+    if (amount === 0 || notes.includes('• Payment Status: FREE') || notes.includes('FREE (₹0)')) {
       return {
         status: 'FREE' as const,
         label: 'FREE',
@@ -244,12 +281,10 @@ export default function RegistrationsPage() {
     }
 
     if (
-      reg.payment_status === 'PAID' ||
       notes.includes('• Payment Status: PAID') ||
       notes.includes('PAYMENT STATUS: PAID') ||
       title.includes('[PAID]') ||
-      title.includes('• PAID') ||
-      reg.status === 'Converted'
+      title.includes('• PAID')
     ) {
       return {
         status: 'PAID' as const,
@@ -1003,6 +1038,23 @@ export default function RegistrationsPage() {
                         {paymentInfo.label}
                       </span>
                     </div>
+
+                    {/* Payment Reference — only shown when paid via Cashfree */}
+                    {selectedReg.payment_id && (
+                      <div className="sm:col-span-2">
+                        <span className="text-[11px] font-medium text-[#697386] uppercase tracking-wider block">Payment Reference</span>
+                        <div className="flex items-center space-x-2 mt-1 font-mono">
+                          <span className="text-[12px] font-medium text-[#171B26] truncate">{selectedReg.payment_id}</span>
+                          <button
+                            onClick={() => handleCopy(selectedReg.payment_id!, 'payment_id')}
+                            className="text-[#697386] hover:text-[#171B26] transition-colors shrink-0"
+                            title="Copy payment reference"
+                          >
+                            {copiedField === 'payment_id' ? <Check className="w-3.5 h-3.5 text-[#047857]" /> : <Copy className="w-3.5 h-3.5" />}
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Payment Proof Section */}

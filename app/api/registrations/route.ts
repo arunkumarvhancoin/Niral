@@ -130,6 +130,7 @@ export async function GET(request: NextRequest) {
       value: Number(row.amount ?? 0),
       amount: Number(row.amount ?? 0),
       payment_status: row.payment_status,
+      payment_id: row.payment_id || null,
       status: row.payment_status === 'PAID' || row.payment_status === 'FREE' ? 'Converted' : 'New',
       source: row.source || 'Bharat Play Event Registration',
       created_at: row.created_at,
