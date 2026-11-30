@@ -196,19 +196,29 @@ export async function POST(request: NextRequest) {
     }
 
     // Payment Status & Method detection
-    const isGameOrder =
-      Boolean(existingOrderInDb) ||
+    // Explicit classification: Event bookings go to Registrations (leads), Game box purchases go to Orders
+    const isExplicitEvent =
+      body.orderType === 'event_booking' ||
+      body.destination === 'registrations' ||
+      body.type === 'registration' ||
+      Boolean(body.eventTitle && !body.deliveryAddress && !body.shippingAddress);
+
+    const isExplicitGameOrder =
       body.orderType === 'game_purchase' ||
-      Boolean(body.productName) ||
+      body.destination === 'orders' ||
       Boolean(body.shippingAddress) ||
-      Boolean(body.deliveryAddress) ||
-      (typeof body.source === 'string' && body.source.toLowerCase().includes('city runners')) ||
-      (typeof body.notes === 'string' && (
-        body.notes.toLowerCase().includes('game') ||
-        body.notes.toLowerCase().includes('edition') ||
-        body.notes.toLowerCase().includes('unit') ||
-        body.notes.toLowerCase().includes('delivery')
-      ));
+      Boolean(body.deliveryAddress);
+
+    const isGameOrder =
+      !isExplicitEvent &&
+      (isExplicitGameOrder ||
+        Boolean(existingOrderInDb) ||
+        Boolean(body.productName && !body.eventTitle) ||
+        (typeof body.notes === 'string' && (
+          body.notes.toLowerCase().includes('physical board game') ||
+          body.notes.toLowerCase().includes('box edition') ||
+          body.notes.toLowerCase().includes('delivery address')
+        )));
 
     const rawStatus = (body.paymentStatus || body.status || '').toUpperCase();
     const isPaid =

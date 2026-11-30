@@ -113,20 +113,19 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Exclude physical game orders (City Runners board game purchases belong in /orders)
+    // Exclude physical game orders (board game purchases belong in /orders)
     const registrations = (data || []).filter((lead: any) => {
       const title = (lead.title || '').toLowerCase();
       const source = (lead.source || '').toLowerCase();
       const notes = (lead.contact?.notes || '').toLowerCase();
       const isOrder =
         title.includes('game order') ||
-        title.includes('city runners') ||
-        title.includes('board game') ||
-        title.includes('delivery') ||
-        title.includes('unit') ||
-        source.includes('city runners') ||
-        notes.includes('physical board game') ||
-        notes.includes('city runners');
+        title.includes('board game purchase') ||
+        title.includes('delivery address') ||
+        source.includes('game order enquiry') ||
+        source.includes('game order -') ||
+        notes.includes('delivery address') ||
+        notes.includes('physical delivery');
       return !isOrder;
     });
 

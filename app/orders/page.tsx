@@ -589,12 +589,12 @@ export default function OrdersPage() {
           </div>
         </div>
 
-        {/* Orders Table */}
+        {/* Orders Table with Inner Scroll & Sticky Header */}
         <div className="bg-white rounded-lg border border-[#E7EAF0] shadow-[0_1px_2px_rgba(0,0,0,0.03)] overflow-hidden">
-          <div className="overflow-x-auto">
+          <div className="inner-table-container">
             <table className="w-full text-left border-collapse text-[13px]">
-              <thead>
-                <tr className="border-b border-[#E7EAF0] bg-[#F7F8FA] text-[#697386] font-medium text-[11px] uppercase tracking-wider">
+              <thead className="sticky-table-header">
+                <tr className="border-b border-[#E7EAF0] text-[#697386] font-medium text-[11px] uppercase tracking-wider">
                   <th className="py-2.5 px-3.5">Order ID & Date</th>
                   <th className="py-2.5 px-3.5">Customer</th>
                   <th className="py-2.5 px-3.5">Item & Qty</th>

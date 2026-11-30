@@ -43,15 +43,15 @@ const isGameOrderLead = (lead: { title?: string | null; source?: string | null; 
   const notes = (lead.contact?.notes || '').toLowerCase();
   return (
     title.includes('game order') ||
-    title.includes('city runners') ||
-    title.includes('board game') ||
-    title.includes('physical board game') ||
-    title.includes('delivery') ||
+    title.includes('board game purchase') ||
+    title.includes('physical delivery') ||
+    title.includes('delivery address') ||
     title.includes('standard edition') ||
-    title.includes('unit') ||
-    source.includes('city runners') ||
-    notes.includes('physical board game') ||
-    notes.includes('city runners')
+    title.includes('premium edition') ||
+    source.includes('game order enquiry') ||
+    source.includes('game order -') ||
+    notes.includes('delivery address') ||
+    notes.includes('physical delivery')
   );
 };
 

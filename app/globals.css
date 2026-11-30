@@ -70,25 +70,41 @@ body {
   scrollbar-width: none;
 }
 
-/* Dedicated inner scrollable container for data tables */
-.inner-table-container {
+/* Dedicated inner scrollable container for data tables (Global) */
+.inner-table-container,
+.table-container,
+.overflow-x-auto:has(> table) {
   overflow-y: auto;
   overflow-x: auto;
-  max-height: calc(100vh - 290px);
+  max-height: calc(100vh - 280px);
   min-height: 320px;
+  position: relative;
+  -webkit-overflow-scrolling: touch;
 }
 
 @media (max-width: 640px) {
-  .inner-table-container {
-    max-height: calc(100vh - 360px);
+  .inner-table-container,
+  .table-container,
+  .overflow-x-auto:has(> table) {
+    max-height: calc(100vh - 350px);
   }
 }
 
-/* Ensure sticky table header has background and bottom border during scroll */
-.sticky-table-header {
+/* Ensure sticky table header has solid background and bottom border during scroll */
+.sticky-table-header,
+.inner-table-container thead,
+.table-container thead,
+.overflow-x-auto:has(> table) thead {
   position: sticky;
   top: 0;
   z-index: 10;
   background-color: #F8FAFC;
   box-shadow: 0 1px 0 0 #E2E8F0;
+}
+
+.sticky-table-header th,
+.inner-table-container thead th,
+.table-container thead th,
+.overflow-x-auto:has(> table) thead th {
+  background-color: #F8FAFC;
 }
