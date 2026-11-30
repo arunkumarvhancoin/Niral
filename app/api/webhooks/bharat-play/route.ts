@@ -372,43 +372,37 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 7. Workshop / Event Registrations -> leads table
-    const leadTitle = `Bharat Play: ${fullName || firstName} (${members} · ${slot}) [${paymentStatus}]`;
+    // 7. Workshop / Event Registrations -> `registrations` table
+    const registrationId =
+      body.registrationId ||
+      body.registration_id ||
+      body.orderId ||
+      body.order_id ||
+      transactionId ||
+      `REG-${Date.now()}`;
 
-    let existingLead: { id: string; converted_contact_id: string | null } | null = null;
-    if (isPaid && (phone || email)) {
-      const past24Hours = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-      let query = supabase
-        .from('leads')
-        .select('id, converted_contact_id')
-        .eq('organization_id', targetOrgId)
-        .neq('status', 'Converted')
-        .gte('created_at', past24Hours);
+    const resolvedEventTitle = eventTitle || 'Bharat Play Event';
+    const resolvedFullName = fullName || `${firstName} ${lastName}`.trim() || 'Guest';
+
+    // Ensure Customer is recorded in Contacts table
+    let finalContactId = crypto.randomUUID();
+    if (phone || email) {
+      let contactQuery = supabase
+        .from('contacts')
+        .select('id')
+        .eq('organization_id', targetOrgId);
 
       if (phone && email) {
-        query = query.or(`phone.eq.${phone},email.eq.${email}`);
+        contactQuery = contactQuery.or(`phone.eq.${phone},email.eq.${email}`);
       } else if (phone) {
-        query = query.eq('phone', phone);
-      } else if (email) {
-        query = query.eq('email', email);
+        contactQuery = contactQuery.eq('phone', phone);
+      } else {
+        contactQuery = contactQuery.eq('email', email);
       }
 
-      const { data: found } = await query
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-      existingLead = found;
-    }
-
-    let finalLeadId: string;
-    let finalContactId: string;
-
-    if (existingLead) {
-      finalLeadId = existingLead.id;
-      finalContactId = existingLead.converted_contact_id || crypto.randomUUID();
-
-      if (existingLead.converted_contact_id) {
+      const { data: existingContact } = await contactQuery.limit(1).maybeSingle();
+      if (existingContact) {
+        finalContactId = existingContact.id;
         await supabase
           .from('contacts')
           .update({
@@ -417,55 +411,84 @@ export async function POST(request: NextRequest) {
             email: email || undefined,
             phone: phone || undefined,
             notes: registrationNotes,
+            status: isPaid || isFree ? 'customer' : 'lead',
           })
-          .eq('id', existingLead.converted_contact_id);
+          .eq('id', finalContactId);
+      } else {
+        await supabase.from('contacts').insert({
+          id: finalContactId,
+          organization_id: targetOrgId,
+          first_name: firstName,
+          last_name: lastName || '-',
+          email: email || null,
+          phone: phone || null,
+          company_name: 'Bharat Play',
+          status: isPaid || isFree ? 'customer' : 'lead',
+          notes: registrationNotes,
+        });
       }
+    }
 
-      await supabase
-        .from('leads')
+    // Upsert into `registrations` table
+    const { data: existingRegistration } = await supabase
+      .from('registrations')
+      .select('id')
+      .eq('registration_id', registrationId)
+      .maybeSingle();
+
+    let finalRegistrationId: string;
+    if (existingRegistration) {
+      finalRegistrationId = existingRegistration.id;
+      const { error: regUpdateErr } = await supabase
+        .from('registrations')
         .update({
-          title: leadTitle,
-          value: numericValue,
-          status: isPaid ? 'Converted' : 'New',
-          created_at: new Date().toISOString(),
+          full_name: resolvedFullName,
+          email: email || null,
+          phone: phone || null,
+          event_title: resolvedEventTitle,
+          slot,
+          members,
+          amount: numericValue,
+          payment_status: paymentStatus,
+          payment_id: body.paymentId || transactionId || null,
+          source: body.source || 'Bharat Play Event Registration',
+          notes: registrationNotes,
+          paid_at: isPaid || isFree ? new Date().toISOString() : null,
+          updated_at: new Date().toISOString(),
         })
-        .eq('id', existingLead.id);
-    } else {
-      finalContactId = crypto.randomUUID();
-      finalLeadId = crypto.randomUUID();
+        .eq('id', existingRegistration.id);
 
-      await supabase.from('contacts').insert({
-        id: finalContactId,
-        organization_id: targetOrgId,
-        first_name: firstName,
-        last_name: lastName || '-',
-        email: email || null,
-        phone: phone || null,
-        company_name: 'Bharat Play',
-        status: isPaid ? 'customer' : 'lead',
-        notes: registrationNotes,
-      });
-
-      const { error: leadError } = await supabase.from('leads').insert({
-        id: finalLeadId,
-        organization_id: targetOrgId,
-        title: leadTitle,
-        first_name: firstName,
-        last_name: lastName,
-        email: email || null,
-        phone: phone || null,
-        company: 'Bharat Play',
-        source: 'Event',
-        status: isPaid ? 'Converted' : 'New',
-        priority: 'High',
-        value: numericValue,
-        converted_contact_id: finalContactId,
-      });
-
-      if (leadError) {
-        console.error('Failed to insert Bharat Play lead:', leadError);
+      if (regUpdateErr) {
+        console.error('Failed to update Bharat Play registration:', regUpdateErr);
         return NextResponse.json(
-          { success: false, error: leadError.message },
+          { success: false, error: regUpdateErr.message },
+          { status: 500, headers: corsHeaders() }
+        );
+      }
+    } else {
+      finalRegistrationId = crypto.randomUUID();
+      const { error: regInsertErr } = await supabase.from('registrations').insert({
+        id: finalRegistrationId,
+        organization_id: targetOrgId,
+        registration_id: registrationId,
+        payment_id: body.paymentId || transactionId || null,
+        full_name: resolvedFullName,
+        email: email || null,
+        phone: phone || null,
+        event_title: resolvedEventTitle,
+        slot,
+        members,
+        amount: numericValue,
+        payment_status: paymentStatus,
+        source: body.source || 'Bharat Play Event Registration',
+        notes: registrationNotes,
+        paid_at: isPaid || isFree ? new Date().toISOString() : null,
+      });
+
+      if (regInsertErr) {
+        console.error('Failed to insert Bharat Play registration:', regInsertErr);
+        return NextResponse.json(
+          { success: false, error: regInsertErr.message },
           { status: 500, headers: corsHeaders() }
         );
       }
@@ -475,27 +498,28 @@ export async function POST(request: NextRequest) {
     await supabase.from('activities').insert({
       organization_id: targetOrgId,
       type: 'note',
-      title: `Event Booking [${paymentStatus}]: ${fullName || firstName}`,
-      description: `Registered for Bharat Play. ${members} in group. Slot: ${slot}. Total: ₹${numericValue}. Payment Status: ${paymentStatus}.${
+      title: `Event Registration [${paymentStatus}]: ${resolvedFullName}`,
+      description: `Registered for ${resolvedEventTitle}. ${members}. Slot: ${slot}. Amount: ${isFree ? 'FREE' : `₹${numericValue}`}. Status: ${paymentStatus}.${
         screenshotUrl ? ' Payment Screenshot / Receipt Attached.' : ''
       }`,
-      related_type: 'lead',
-      related_id: finalLeadId,
+      related_type: 'contact',
+      related_id: finalContactId,
     });
 
     return NextResponse.json(
       {
         success: true,
-        message: 'Bharat Play registration synced successfully to Bharat Play workspace',
+        message: 'Bharat Play registration synced successfully to registrations table',
+        registrationId,
         organization: {
           id: bharatPlayOrg.id,
           name: bharatPlayOrg.name,
           slug: bharatPlayOrg.slug,
         },
         lead: {
-          id: finalLeadId,
-          title: leadTitle,
-          status: isPaid ? 'Converted' : 'New',
+          id: finalRegistrationId,
+          title: `${resolvedFullName} (${resolvedEventTitle}) [${paymentStatus}]`,
+          status: isPaid || isFree ? 'Converted' : 'New',
           value: numericValue,
         },
         contactId: finalContactId,

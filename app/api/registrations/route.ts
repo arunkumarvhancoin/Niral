@@ -98,10 +98,10 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Query registrations strictly for targetOrgId
+    // Query registrations strictly for targetOrgId from `registrations` table
     const { data, error } = await supabase
-      .from('leads')
-      .select('*, contact:converted_contact_id(notes)')
+      .from('registrations')
+      .select('*')
       .eq('organization_id', targetOrgId)
       .order('created_at', { ascending: false });
 
@@ -113,21 +113,28 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Exclude physical game orders (board game purchases belong in /orders)
-    const registrations = (data || []).filter((lead: any) => {
-      const title = (lead.title || '').toLowerCase();
-      const source = (lead.source || '').toLowerCase();
-      const notes = (lead.contact?.notes || '').toLowerCase();
-      const isOrder =
-        title.includes('game order') ||
-        title.includes('board game purchase') ||
-        title.includes('delivery address') ||
-        source.includes('game order enquiry') ||
-        source.includes('game order -') ||
-        notes.includes('delivery address') ||
-        notes.includes('physical delivery');
-      return !isOrder;
-    });
+    // Normalize into RegistrationLead shape for seamless UI rendering
+    const registrations = (data || []).map((row: any) => ({
+      id: row.id,
+      organization_id: row.organization_id,
+      registration_id: row.registration_id,
+      title: `${row.full_name} (${row.members || '1 Member (Solo)'} · ${row.slot || 'Standard Slot'}) [${row.payment_status}]`,
+      first_name: row.full_name?.split(/\s+/)[0] || row.full_name || 'Guest',
+      last_name: row.full_name?.split(/\s+/).slice(1).join(' ') || '',
+      full_name: row.full_name,
+      email: row.email,
+      phone: row.phone,
+      event_title: row.event_title,
+      slot: row.slot,
+      members: row.members,
+      value: Number(row.amount ?? 0),
+      amount: Number(row.amount ?? 0),
+      payment_status: row.payment_status,
+      status: row.payment_status === 'PAID' || row.payment_status === 'FREE' ? 'Converted' : 'New',
+      source: row.source || 'Bharat Play Event Registration',
+      created_at: row.created_at,
+      contact: { notes: row.notes || '' },
+    }));
 
     return NextResponse.json(
       {
@@ -217,19 +224,14 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
-    // 3. Delete lead using the authenticated client (adhering to RLS) or admin client
-    const { error: deleteErr } = await supabase.from('leads').delete().eq('id', id);
+    // 3. Delete registration from `registrations` table
+    const { error: deleteErr } = await supabase.from('registrations').delete().eq('id', id);
 
     if (deleteErr) {
       return NextResponse.json(
         { success: false, error: deleteErr.message },
         { status: 500, headers: corsHeaders() }
       );
-    }
-
-    // Delete linked contact if present
-    if (lead.converted_contact_id) {
-      await supabase.from('contacts').delete().eq('id', lead.converted_contact_id);
     }
 
     return NextResponse.json(
